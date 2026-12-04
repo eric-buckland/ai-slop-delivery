@@ -1,0 +1,55 @@
+# Copy to config.toml (or run `aislop init`) and fill in your details.
+
+[user]
+base_email = "you@gmail.com"
+full_name = "Your Name"
+phone = "555-555-0100"
+
+[address]
+street = "123 Example St"
+unit = ""
+city = "Your City"
+state = "CA"
+zip_code = "00000"
+
+[dietary]
+min_protein_g = 35
+excluded_ingredients = ["seafood", "shellfish"]
+default_meals = 6
+prefer_ready_to_eat = true
+
+[guardrails]
+cooldown_days = 90
+parent_spacing_days = 21
+low_stock_card_threshold = 1
+default_card_cap_usd = 55.0
+local_kitchen_card_cap_usd = 120.0
+winback_min_discount_pct = 40
+
+[vault]
+# "dpapi" (Windows built-in), "age", or "gpg"
+backend = "dpapi"
+vault_path = "data/cards_vault.json.enc"
+age_recipient = ""
+age_identity = ""
+gpg_recipient = ""
+
+[imap]
+host = "imap.gmail.com"
+port = 993
+username = "you@gmail.com"
+# Set AISLOP_IMAP_PASSWORD env var or store in Windows Credential Manager
+password_env = "AISLOP_IMAP_PASSWORD"
+mailbox = "INBOX"
+
+[notifications]
+# Optional webhook URLs (Telegram bot or Slack incoming webhook); desktop toast/console always enabled
+slack_webhook_url = ""
+telegram_bot_token = ""
+telegram_chat_id = ""
+desktop_alert = true
+
+[browser]
+profile_dir = "data/browser_profile"
+headless = false
+slow_mo_ms = 50

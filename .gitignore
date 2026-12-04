@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+browser_profile/
+config.toml
+cards_vault.json*
+subscriptions.db
+*.log
