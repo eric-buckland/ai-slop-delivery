@@ -26,7 +26,7 @@ class TestSetupUI(unittest.TestCase):
                     "address": {"street": "100 Main St", "unit": "2B", "city": "Portland", "state": "OR", "zip_code": "97201"},
                     "dietary": {"min_protein_g": 40, "default_meals": 8, "excluded_ingredients": ["shrimp"], "prefer_ready_to_eat": True},
                     "imap_username": "alice@gmail.com",
-                    "imap_password": "",
+                    "imap_password": "secret-app-password",
                     "notifications": {"slack_webhook_url": "", "telegram_bot_token": "", "telegram_chat_id": "", "desktop_alert": False},
                 }
                 req = Request(
@@ -38,10 +38,18 @@ class TestSetupUI(unittest.TestCase):
                 with urlopen(req) as resp:
                     self.assertEqual(resp.status, 200)
 
+                enc_cfg = Path(tmp) / "data" / "config.enc"
+                self.assertTrue(enc_cfg.exists())
+                self.assertFalse(cfg_path.exists())
+                raw_enc = enc_cfg.read_bytes()
+                self.assertNotIn(b"alice@gmail.com", raw_enc)
+                self.assertNotIn(b"secret-app-password", raw_enc)
+
                 loaded = load_config(cfg_path)
                 self.assertEqual(loaded.user.base_email, "alice@gmail.com")
                 self.assertEqual(loaded.address.city, "Portland")
                 self.assertEqual(loaded.dietary.min_protein_g, 40)
+                self.assertEqual(loaded.imap.password, "secret-app-password")
 
                 # Add virtual card via POST /api/vault/add
                 card_payload = {

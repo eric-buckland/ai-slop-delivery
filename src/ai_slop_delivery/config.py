@@ -51,6 +51,7 @@ class ImapConfig(BaseModel):
     host: str = "imap.gmail.com"
     port: int = 993
     username: str = ""
+    password: str = ""
     password_env: str = "AISLOP_IMAP_PASSWORD"
     mailbox: str = "INBOX"
 
@@ -98,6 +99,10 @@ class AppConfig(BaseModel):
     def resolved_browser_profile(self) -> Path:
         return self.resolve_path(self.browser.profile_dir)
 
+    @property
+    def resolved_encrypted_config_path(self) -> Path:
+        return self.resolve_path("data/config.enc")
+
     def email_alias_for(self, vendor_name: str) -> str:
         """Generate a +alias email for the given vendor (e.g. you+factor@gmail.com)."""
         slug = "".join(ch for ch in vendor_name.lower() if ch.isalnum())
@@ -109,12 +114,51 @@ class AppConfig(BaseModel):
 
 
 def load_config(config_path: Optional[Path] = None) -> AppConfig:
-    """Load config.toml if present, otherwise return defaults anchored at cwd."""
+    """Load encrypted data/config.enc if present, else config.toml, else defaults."""
     if config_path is None:
         config_path = Path.cwd() / "config.toml"
+    root_dir = config_path.parent
+    enc_path = root_dir / "data" / "config.enc"
+    if enc_path.exists() and enc_path.stat().st_size > 0:
+        from .crypto import decrypt_bytes
+
+        plaintext = decrypt_bytes(enc_path.read_bytes(), backend="dpapi")
+        cfg = AppConfig.model_validate_json(plaintext.decode("utf-8"))
+        cfg.root_dir = root_dir
+        return cfg
+
     if not config_path.exists():
-        return AppConfig(root_dir=config_path.parent)
+        return AppConfig(root_dir=root_dir)
     with config_path.open("rb") as f:
         raw = tomllib.load(f)
-    raw["root_dir"] = config_path.parent
+    raw["root_dir"] = root_dir
     return AppConfig.model_validate(raw)
+
+
+def save_encrypted_config(
+    cfg: AppConfig,
+    config_path: Optional[Path] = None,
+    remove_plaintext_toml: bool = True,
+) -> Path:
+    """Encrypt AppConfig to data/config.enc and optionally remove plaintext config.toml."""
+    from .crypto import encrypt_bytes
+
+    root_dir = config_path.parent if config_path is not None else cfg.root_dir
+    enc_path = root_dir / "data" / "config.enc"
+    enc_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = cfg.model_dump_json(exclude={"root_dir"}, indent=2).encode("utf-8")
+    ciphertext = encrypt_bytes(
+        payload,
+        backend=cfg.vault.backend,
+        age_recipient=cfg.vault.age_recipient,
+        gpg_recipient=cfg.vault.gpg_recipient,
+    )
+    tmp_path = enc_path.with_suffix(".enc.tmp")
+    tmp_path.write_bytes(ciphertext)
+    tmp_path.replace(enc_path)
+
+    if remove_plaintext_toml:
+        toml_path = config_path if config_path is not None else (root_dir / "config.toml")
+        if toml_path.exists():
+            toml_path.unlink()
+    return enc_path

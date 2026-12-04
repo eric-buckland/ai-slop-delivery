@@ -11,7 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from .browser import open_cancellation_flow, stage_checkout
-from .config import AppConfig, load_config
+from .config import AppConfig, load_config, save_encrypted_config
 from .deals import fetch_reddit_deals, rank_eligible_deals
 from .ledger import LedgerError, SubscriptionLedger
 from .models import CardVaultData, SubscriptionStatus, VirtualCard
@@ -37,21 +37,12 @@ def _ctx(config_path: Optional[Path] = None) -> tuple[AppConfig, SubscriptionLed
 
 @app.command()
 def init(
-    config_path: Path = typer.Option(Path("config.toml"), help="Path for config.toml"),
+    config_path: Path = typer.Option(Path("config.toml"), help="Root config anchor path"),
 ) -> None:
-    """Initialize config.toml, SQLite ledger, and encrypted card vault."""
-    example = config_path.parent / "config.example.toml"
-    if not config_path.exists():
-        if example.exists():
-            shutil.copy2(example, config_path)
-            console.print(f"[green]Created {config_path} from {example}[/green]")
-        else:
-            config_path.write_text("", encoding="utf-8")
-            console.print(f"[yellow]Created empty {config_path}[/yellow]")
-    else:
-        console.print(f"[cyan]{config_path} already exists.[/cyan]")
-
+    """Initialize encrypted config (data/config.enc), SQLite ledger, and encrypted card vault."""
     cfg, ledger, vault = _ctx(config_path)
+    enc_path = save_encrypted_config(cfg, config_path=config_path)
+    console.print(f"[green]Initialized encrypted config at {enc_path}[/green]")
     if not cfg.resolved_vault_path.exists():
         vault.save(CardVaultData())
         console.print(f"[green]Initialized encrypted vault at {cfg.resolved_vault_path}[/green]")

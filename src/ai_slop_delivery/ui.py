@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import AppConfig, load_config
+from .config import AppConfig, load_config, save_encrypted_config
 from .ledger import SubscriptionLedger
 from .models import VirtualCard
 from .rotation import ROTATION_SCHEDULE, pick_next_eligible_vendor
@@ -135,7 +135,7 @@ _HTML_PAGE = """<!DOCTYPE html>
 <body>
 <div class="wrap">
   <h1>AI Slop Delivery — Local Setup</h1>
-  <p class="sub">Everything stays on your machine: settings save to <code>config.toml</code> and cards encrypt to <code>cards_vault.json.enc</code>.</p>
+  <p class="sub">Everything stays encrypted on your machine: settings encrypt to <code>data/config.enc</code> and cards encrypt to <code>data/cards_vault.json.enc</code>.</p>
 
   <div class="card" id="status-card">
     <h2>Status &amp; Next Eligible Brand</h2>
@@ -183,7 +183,7 @@ _HTML_PAGE = """<!DOCTYPE html>
         <h2>Inbox Watchdog &amp; Alerts</h2>
         <label>IMAP Username (Gmail)</label>
         <input type="email" id="imap_username" />
-        <label>Gmail App Password (saved to Windows User env, never config.toml)</label>
+        <label>Gmail App Password (encrypted in data/config.enc)</label>
         <input type="password" id="imap_password" placeholder="Leave blank to keep existing" />
         <label>Slack Webhook URL (optional)</label>
         <input type="text" id="slack_webhook_url" />
@@ -338,7 +338,7 @@ def _build_state_payload(config_path: Path) -> dict[str, Any]:
         },
         "status": {
             "available_cards": len(vault.available_cards()),
-            "imap_password_set": bool(os.environ.get(cfg.imap.password_env)),
+            "imap_password_set": bool(cfg.imap.password or os.environ.get(cfg.imap.password_env)),
             "next_vendor": next_str,
             "rotation_count": len(ROTATION_SCHEDULE),
         },
@@ -398,14 +398,14 @@ def make_handler(config_path: Path) -> type[BaseHTTPRequestHandler]:
                 cfg.address = cfg.address.model_copy(update=payload.get("address", {}))
                 cfg.dietary = cfg.dietary.model_copy(update=payload.get("dietary", {}))
                 cfg.imap.username = payload.get("imap_username", cfg.imap.username)
+                pw = payload.get("imap_password", "")
+                if pw:
+                    cfg.imap.password = pw
                 cfg.notifications = cfg.notifications.model_copy(
                     update=payload.get("notifications", {})
                 )
-                write_config_toml(config_path, cfg)
-                pw = payload.get("imap_password", "")
-                if pw:
-                    _set_user_env_var(cfg.imap.password_env, pw)
-                self._send_json(HTTPStatus.OK, {"message": f"Saved settings to {config_path}."})
+                enc_path = save_encrypted_config(cfg, config_path=config_path)
+                self._send_json(HTTPStatus.OK, {"message": f"Encrypted and saved settings to {enc_path}."})
                 return
 
             if self.path == "/api/vault/add":

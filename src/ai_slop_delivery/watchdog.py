@@ -128,10 +128,11 @@ def classify_email(
 
 def poll_inbox(config: AppConfig, ledger: SubscriptionLedger, lookback_limit: int = 50) -> list[EmailEvent]:
     """Connect to IMAP, inspect recent emails for tracked +alias addresses, and update ledger."""
-    password = os.environ.get(config.imap.password_env, "")
+    password = config.imap.password or os.environ.get(config.imap.password_env, "")
     if not config.imap.username or not password:
         raise RuntimeError(
-            f"IMAP credentials missing: set imap.username in config.toml and env var {config.imap.password_env}."
+            f"IMAP credentials missing: set imap.username and password in `aislop ui` "
+            f"(or env var {config.imap.password_env})."
         )
 
     records = ledger.list_all()
