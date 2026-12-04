@@ -17,6 +17,7 @@ from .ledger import LedgerError, SubscriptionLedger
 from .models import CardVaultData, SubscriptionStatus, VirtualCard
 from .notify import send_alert
 from .rotation import ROTATION_SCHEDULE, pick_next_eligible_vendor
+from .ui import run_ui
 from .vault import CardVault, VaultError
 from .watchdog import poll_inbox
 
@@ -301,6 +302,16 @@ def mark_canceled_cmd(vendor: str = typer.Argument(..., help="Vendor name")) -> 
     except LedgerError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
+
+
+@app.command()
+def ui(
+    port: int = typer.Option(8780, help="Localhost port for the setup web UI"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not auto-open browser"),
+    config_path: Path = typer.Option(Path("config.toml"), help="Path to config.toml"),
+) -> None:
+    """Launch a local web interface to enter settings and virtual cards."""
+    run_ui(config_path=config_path, port=port, open_browser=not no_browser)
 
 
 if __name__ == "__main__":
