@@ -24,9 +24,11 @@ class AddressConfig(BaseModel):
 
 
 class DietaryConfig(BaseModel):
-    min_protein_g: int = 35
+    optimization_mode: str = "lowest_price_per_meal"  # "lowest_price_per_meal" or "min_protein"
+    max_cost_per_meal_usd: float = 6.00
+    min_protein_g: Optional[int] = None
     excluded_ingredients: list[str] = Field(default_factory=lambda: ["seafood", "shellfish"])
-    default_meals: int = 6
+    default_meals: Optional[int] = None
     prefer_ready_to_eat: bool = True
 
 

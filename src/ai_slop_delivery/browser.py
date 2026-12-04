@@ -129,15 +129,23 @@ def stage_checkout(
         page.goto(target_url, wait_until="domcontentloaded")
         _prefill_common_fields(page, config, email_alias, card)
 
+        if config.dietary.optimization_mode == "lowest_price_per_meal":
+            goal_line = (
+                f"Pricing goal: Optimum $/meal (<= ${config.dietary.max_cost_per_meal_usd:.2f}/meal; "
+                f"pick box size maximizing promo discount within ${card.limit_usd:.2f} cap)"
+            )
+        else:
+            prot = f">= {config.dietary.min_protein_g}g protein" if config.dietary.min_protein_g else "any protein"
+            meals = f"{config.dietary.default_meals} meals" if config.dietary.default_meals else "flexible box size"
+            goal_line = f"Dietary target: {prot}, {meals}"
+
         send_alert(
             f"Human Approval Gate: {entry.vendor_name}",
             (
                 f"Browser staged at: {target_url}\n"
                 f"Email alias: {email_alias}\n"
                 f"Virtual card: {card.id} ({card.masked_number()}, cap ${card.limit_usd:.2f})\n"
-                f"Dietary target: >= {config.dietary.min_protein_g}g protein, "
-                f"exclude {', '.join(config.dietary.excluded_ingredients)}, "
-                f"{config.dietary.default_meals} meals.\n\n"
+                f"{goal_line}; exclude {', '.join(config.dietary.excluded_ingredients)}.\n\n"
                 "Review meals, solve any CAPTCHA, verify the promo discount, "
                 "click Place Order, then press Enter in this terminal."
             ),

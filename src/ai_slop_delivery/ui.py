@@ -111,7 +111,7 @@ _HTML_PAGE = """<!DOCTYPE html>
   .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px; margin-bottom:16px; }
   .card h2 { margin:0 0 12px; font-size:1.1rem; color:var(--accent); }
   label { display:block; font-size:.82rem; color:var(--muted); margin:10px 0 4px; }
-  input[type=text], input[type=email], input[type=number], input[type=password] {
+  input[type=text], input[type=email], input[type=number], input[type=password], select {
     width:100%; padding:8px 10px; border-radius:6px; border:1px solid var(--border);
     background:#0f172a; color:var(--text); font-size:.92rem;
   }
@@ -169,10 +169,20 @@ _HTML_PAGE = """<!DOCTYPE html>
       </div>
 
       <div class="card">
-        <h2>Dietary Rules</h2>
+        <h2>Pricing &amp; Dietary Rules</h2>
         <div class="row">
-          <div><label>Min Protein (g)</label><input type="number" id="min_protein_g" /></div>
-          <div><label>Meals per Box</label><input type="number" id="default_meals" /></div>
+          <div>
+            <label>Optimization Goal</label>
+            <select id="optimization_mode">
+              <option value="lowest_price_per_meal">Optimum Pricing (Lowest $/meal)</option>
+              <option value="min_protein">High Protein / Fixed Box Size</option>
+            </select>
+          </div>
+          <div><label>Target Max $/Meal ($)</label><input type="number" step="0.25" id="max_cost_per_meal_usd" /></div>
+        </div>
+        <div class="row">
+          <div><label>Min Protein (g, optional)</label><input type="number" id="min_protein_g" placeholder="Optional" /></div>
+          <div><label>Meals per Box (optional)</label><input type="number" id="default_meals" placeholder="Auto / Best Promo" /></div>
         </div>
         <label>Excluded Ingredients (comma-separated)</label>
         <input type="text" id="excluded_ingredients" />
@@ -231,8 +241,10 @@ async function loadState() {
   document.getElementById('city').value = c.address.city || '';
   document.getElementById('state').value = c.address.state || '';
   document.getElementById('zip_code').value = c.address.zip_code || '';
-  document.getElementById('min_protein_g').value = c.dietary.min_protein_g;
-  document.getElementById('default_meals').value = c.dietary.default_meals;
+  document.getElementById('optimization_mode').value = c.dietary.optimization_mode || 'lowest_price_per_meal';
+  document.getElementById('max_cost_per_meal_usd').value = c.dietary.max_cost_per_meal_usd ?? 6.0;
+  document.getElementById('min_protein_g').value = c.dietary.min_protein_g ?? '';
+  document.getElementById('default_meals').value = c.dietary.default_meals ?? '';
   document.getElementById('excluded_ingredients').value = (c.dietary.excluded_ingredients || []).join(', ');
   document.getElementById('prefer_ready_to_eat').checked = !!c.dietary.prefer_ready_to_eat;
   document.getElementById('imap_username').value = c.imap.username || '';
@@ -269,8 +281,10 @@ document.getElementById('cfg-form').addEventListener('submit', async (e) => {
       zip_code: document.getElementById('zip_code').value.trim(),
     },
     dietary: {
-      min_protein_g: Number(document.getElementById('min_protein_g').value) || 35,
-      default_meals: Number(document.getElementById('default_meals').value) || 6,
+      optimization_mode: document.getElementById('optimization_mode').value,
+      max_cost_per_meal_usd: Number(document.getElementById('max_cost_per_meal_usd').value) || 6.0,
+      min_protein_g: document.getElementById('min_protein_g').value ? Number(document.getElementById('min_protein_g').value) : null,
+      default_meals: document.getElementById('default_meals').value ? Number(document.getElementById('default_meals').value) : null,
       excluded_ingredients: document.getElementById('excluded_ingredients').value.split(',').map(s => s.trim()).filter(Boolean),
       prefer_ready_to_eat: document.getElementById('prefer_ready_to_eat').checked,
     },

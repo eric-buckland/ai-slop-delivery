@@ -13,9 +13,9 @@ state = "CA"
 zip_code = "00000"
 
 [dietary]
-min_protein_g = 35
+optimization_mode = "lowest_price_per_meal"
+max_cost_per_meal_usd = 6.0
 excluded_ingredients = ["seafood", "shellfish"]
-default_meals = 6
 prefer_ready_to_eat = true
 
 [guardrails]

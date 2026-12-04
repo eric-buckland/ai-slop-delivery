@@ -29,13 +29,25 @@ class TestDeals(unittest.TestCase):
                             "permalink": "/r/mealkits/comments/def/everyplate",
                         }
                     },
+                    {
+                        "data": {
+                            "title": "Gobble 6 meals for $36 + free shipping",
+                            "selftext": "https://www.gobble.com/get-started",
+                            "score": 25,
+                            "created_utc": 1764800200,
+                            "permalink": "/r/mealkits/comments/ghi/gobble",
+                        }
+                    },
                 ]
             }
         }
         candidates = parse_reddit_listing(sample_payload, "mealkits")
-        self.assertEqual(len(candidates), 2)
+        self.assertEqual(len(candidates), 3)
         brands = {c.brand for c in candidates}
-        self.assertEqual(brands, {"Factor", "EveryPlate"})
+        self.assertEqual(brands, {"Factor", "EveryPlate", "Gobble"})
+        gobble = next(c for c in candidates if c.brand == "Gobble")
+        self.assertEqual(gobble.effective_cost_per_meal, 6.0)
+        self.assertEqual(gobble.box_size, 6)
 
         with tempfile.TemporaryDirectory() as tmp:
             ledger = SubscriptionLedger(Path(tmp) / "subscriptions.db")

@@ -24,7 +24,7 @@ class TestSetupUI(unittest.TestCase):
                 cfg_payload = {
                     "user": {"base_email": "alice@gmail.com", "full_name": "Alice", "phone": "555-123-4567"},
                     "address": {"street": "100 Main St", "unit": "2B", "city": "Portland", "state": "OR", "zip_code": "97201"},
-                    "dietary": {"min_protein_g": 40, "default_meals": 8, "excluded_ingredients": ["shrimp"], "prefer_ready_to_eat": True},
+                    "dietary": {"optimization_mode": "lowest_price_per_meal", "max_cost_per_meal_usd": 5.5, "min_protein_g": None, "default_meals": None, "excluded_ingredients": ["shrimp"], "prefer_ready_to_eat": True},
                     "imap_username": "alice@gmail.com",
                     "imap_password": "secret-app-password",
                     "notifications": {"slack_webhook_url": "", "telegram_bot_token": "", "telegram_chat_id": "", "desktop_alert": False},
@@ -48,7 +48,10 @@ class TestSetupUI(unittest.TestCase):
                 loaded = load_config(cfg_path)
                 self.assertEqual(loaded.user.base_email, "alice@gmail.com")
                 self.assertEqual(loaded.address.city, "Portland")
-                self.assertEqual(loaded.dietary.min_protein_g, 40)
+                self.assertEqual(loaded.dietary.optimization_mode, "lowest_price_per_meal")
+                self.assertEqual(loaded.dietary.max_cost_per_meal_usd, 5.5)
+                self.assertIsNone(loaded.dietary.min_protein_g)
+                self.assertIsNone(loaded.dietary.default_meals)
                 self.assertEqual(loaded.imap.password, "secret-app-password")
 
                 # Add virtual card via POST /api/vault/add

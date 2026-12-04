@@ -37,6 +37,8 @@ BRAND_KEYWORDS: dict[str, str] = {
 }
 
 _PCT_RE = re.compile(r"(\d{2})\s*%\s*off", re.IGNORECASE)
+_PER_MEAL_RE = re.compile(r"\$\s*(\d+(?:\.\d{1,2})?)\s*/?\s*(?:per\s+)?(?:meal|serving)", re.IGNORECASE)
+_BOX_TOTAL_RE = re.compile(r"(\d+)\s+meals?\s+(?:for|at)\s+\$\s*(\d+(?:\.\d{1,2})?)", re.IGNORECASE)
 _CODE_RE = re.compile(
     r"\b(?:promo\s+code|coupon\s+code|code|promo|coupon)\s*[:\-]?\s+(?!(?:code|promo|for|with|off)\b)([A-Z0-9]{4,16})\b",
     re.IGNORECASE,
@@ -57,6 +59,20 @@ def extract_discount_pct(text: str) -> Optional[int]:
         return 85
     m = _PCT_RE.search(text)
     return int(m.group(1)) if m else None
+
+
+def extract_cost_per_meal(text: str) -> tuple[Optional[float], Optional[int]]:
+    """Extract (effective_cost_per_meal, box_size) from deal text if present."""
+    m_per = _PER_MEAL_RE.search(text)
+    if m_per:
+        return round(float(m_per.group(1)), 2), None
+    m_box = _BOX_TOTAL_RE.search(text)
+    if m_box:
+        meals = int(m_box.group(1))
+        total = float(m_box.group(2))
+        if meals > 0:
+            return round(total / meals, 2), meals
+    return None, None
 
 
 def extract_promo_code(text: str) -> Optional[str]:
@@ -97,10 +113,13 @@ def parse_reddit_listing(
             if created_utc
             else None
         )
+        cost_per_meal, box_size = extract_cost_per_meal(combined)
         upvotes = int(post.get("score", 0))
         score = float(discount_pct or 40) + min(upvotes, 100) * 0.1
         if "free box" in combined.lower():
             score += 20.0
+        if cost_per_meal is not None:
+            score += max(0.0, 12.0 - cost_per_meal) * 2.5
 
         candidates.append(
             DealCandidate(
@@ -110,6 +129,8 @@ def parse_reddit_listing(
                 title=title[:140],
                 source=f"r/{subreddit}",
                 discount_pct=discount_pct,
+                effective_cost_per_meal=cost_per_meal,
+                box_size=box_size,
                 score=round(score, 2),
                 posted_utc=posted_dt,
             )
