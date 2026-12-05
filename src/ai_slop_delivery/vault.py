@@ -6,6 +6,8 @@ Card numbers are never logged or sent to external LLM prompts.
 from __future__ import annotations
 
 import json
+import secrets
+import string
 from pathlib import Path
 from typing import Optional
 
@@ -111,3 +113,67 @@ class CardVault:
                 self.save(data)
                 return
         raise VaultError(f"Card ID '{card_id}' not found.")
+
+
+def _generate_strong_password(length: int = 20) -> str:
+    """Generate a random password meeting uppercase, lowercase, digit, and symbol rules."""
+    alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
+    required = [
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.digits),
+        secrets.choice("!@#$%^&*"),
+    ]
+    rest = [secrets.choice(alphabet) for _ in range(max(0, length - len(required)))]
+    chars = required + rest
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+class PasswordVault:
+    """Stores per-vendor generated signup passwords encrypted at rest (data/passwords.enc)."""
+
+    def __init__(self, path: Path, config: VaultConfig) -> None:
+        self.path = path
+        self.config = config
+
+    def load_all(self) -> dict[str, str]:
+        if not self.path.exists():
+            return {}
+        ciphertext = self.path.read_bytes()
+        if not ciphertext:
+            return {}
+        try:
+            plaintext = decrypt_bytes(
+                ciphertext,
+                backend=self.config.backend,
+                age_identity=self.config.age_identity,
+            )
+        except CryptoError as exc:
+            raise VaultError(str(exc)) from exc
+        return dict(json.loads(plaintext.decode("utf-8")))
+
+    def save_all(self, passwords: dict[str, str]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(passwords, indent=2).encode("utf-8")
+        try:
+            ciphertext = encrypt_bytes(
+                payload,
+                backend=self.config.backend,
+                age_recipient=self.config.age_recipient,
+                gpg_recipient=self.config.gpg_recipient,
+            )
+        except CryptoError as exc:
+            raise VaultError(str(exc)) from exc
+        tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp_path.write_bytes(ciphertext)
+        tmp_path.replace(self.path)
+
+    def get_or_create_password(self, vendor_name: str) -> str:
+        """Return existing password for vendor, or generate and encrypt a new one."""
+        key = vendor_name.strip().lower()
+        all_pw = self.load_all()
+        if key not in all_pw:
+            all_pw[key] = _generate_strong_password()
+            self.save_all(all_pw)
+        return all_pw[key]

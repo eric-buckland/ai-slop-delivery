@@ -11,7 +11,7 @@ from .ledger import LedgerError, SubscriptionLedger
 from .models import RotationEntry, SubscriptionStatus, VirtualCard
 from .notify import send_alert
 from .rotation import get_vendor_entry
-from .vault import CardVault, VaultError
+from .vault import CardVault, PasswordVault, VaultError
 
 
 def _try_fill(page: Page, selectors: list[str], value: str) -> bool:
@@ -60,8 +60,14 @@ def _has_place_order_button(page: Page) -> bool:
     return False
 
 
-def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
-    """Best-effort autofill of email, shipping address, name, and local virtual card."""
+def _prefill_common_fields(
+    page: Page,
+    config: AppConfig,
+    email_alias: str,
+    card: Optional[VirtualCard],
+    password: str = "",
+) -> None:
+    """Best-effort autofill of email, password, shipping address, name, and local virtual card."""
     parts = config.user.full_name.strip().split(None, 1)
     first_name = parts[0] if parts else ""
     last_name = parts[1] if len(parts) > 1 else ""
@@ -70,6 +76,11 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
         page,
         ['input[type="email"]', 'input[name*="email" i]', 'input[id*="email" i]'],
         email_alias,
+    )
+    _try_fill(
+        page,
+        ['input[type="password"]', 'input[name*="password" i]', 'input[autocomplete="new-password"]'],
+        password,
     )
     _try_fill(
         page,
@@ -112,24 +123,31 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
         config.user.phone,
     )
     # Payment fields (passed directly from local encrypted vault; never logged)
-    _try_fill(
-        page,
-        ['input[autocomplete="cc-number"]', 'input[name*="cardnumber" i]'],
-        card.number,
-    )
-    _try_fill(
-        page,
-        ['input[autocomplete="cc-exp"]', 'input[name*="exp" i]'],
-        card.exp,
-    )
-    _try_fill(
-        page,
-        ['input[autocomplete="cc-csc"]', 'input[name*="cvv" i]', 'input[name*="cvc" i]'],
-        card.cvv,
-    )
+    if card is not None:
+        _try_fill(
+            page,
+            ['input[autocomplete="cc-number"]', 'input[name*="cardnumber" i]'],
+            card.number,
+        )
+        _try_fill(
+            page,
+            ['input[autocomplete="cc-exp"]', 'input[name*="exp" i]'],
+            card.exp,
+        )
+        _try_fill(
+            page,
+            ['input[autocomplete="cc-csc"]', 'input[name*="cvv" i]', 'input[name*="cvc" i]'],
+            card.cvv,
+        )
 
 
-def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
+def _advance_checkout_wizard(
+    page: Page,
+    config: AppConfig,
+    email_alias: str,
+    card: VirtualCard,
+    password: str = "",
+) -> None:
     """Step through multi-page signup wizards, stopping at CAPTCHA or Place Order."""
     next_labels = (
         "Next",
@@ -142,7 +160,7 @@ def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, ca
     )
     for _ in range(15):
         page.wait_for_timeout(1500)
-        _prefill_common_fields(page, config, email_alias, card)
+        _prefill_common_fields(page, config, email_alias, card, password=password)
         if _has_captcha(page):
             return
         if _has_place_order_button(page):
@@ -220,6 +238,9 @@ def stage_checkout(
             card_id=card.id,
         )
 
+    pw_vault = PasswordVault(config.resolve_path("data/passwords.enc"), config.vault)
+    vendor_password = pw_vault.get_or_create_password(entry.vendor_name)
+
     target_url = promo_url or entry.signup_url
     profile_dir = config.resolved_browser_profile
     profile_dir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +254,7 @@ def stage_checkout(
         page = context.new_page()
         page.bring_to_front()
         page.goto(target_url, wait_until="domcontentloaded")
-        _advance_checkout_wizard(page, config, email_alias, card)
+        _advance_checkout_wizard(page, config, email_alias, card, password=vendor_password)
 
         if config.dietary.optimization_mode == "lowest_price_per_meal":
             goal_line = (
@@ -285,7 +306,14 @@ def open_cancellation_flow(
             slow_mo=config.browser.slow_mo_ms,
         )
         page = context.new_page()
+        page.bring_to_front()
         page.goto(entry.account_url, wait_until="domcontentloaded")
+        pw_vault = PasswordVault(config.resolve_path("data/passwords.enc"), config.vault)
+        latest = ledger.get_latest_for_vendor(entry.vendor_name)
+        alias = latest.email_alias if latest else config.email_alias_for(entry.vendor_name)
+        _prefill_common_fields(
+            page, config, alias, card=None, password=pw_vault.get_or_create_password(entry.vendor_name)
+        )
 
         send_alert(
             f"Cancellation Flow Open: {entry.vendor_name}",

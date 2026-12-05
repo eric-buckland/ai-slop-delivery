@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ai_slop_delivery.config import VaultConfig
 from ai_slop_delivery.models import CardStatus, VirtualCard
-from ai_slop_delivery.vault import CardVault, VaultError
+from ai_slop_delivery.vault import CardVault, PasswordVault, VaultError
 
 
 class TestCardVault(unittest.TestCase):
@@ -40,6 +40,15 @@ class TestCardVault(unittest.TestCase):
             # Duplicate ID rejected
             with self.assertRaises(VaultError):
                 vault.add_card(card1)
+
+    def test_password_vault_generation_and_encryption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pw_path = Path(tmp) / "passwords.enc"
+            pv = PasswordVault(pw_path, VaultConfig(backend="dpapi"))
+            pw1 = pv.get_or_create_password("Factor")
+            self.assertGreaterEqual(len(pw1), 16)
+            self.assertEqual(pv.get_or_create_password("factor"), pw1)
+            self.assertNotIn(pw1.encode("utf-8"), pw_path.read_bytes())
 
 
 if __name__ == "__main__":
