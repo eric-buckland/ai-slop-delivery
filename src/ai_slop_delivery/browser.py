@@ -15,17 +15,19 @@ from .vault import CardVault, PasswordVault, VaultError
 
 
 def _try_fill(page: Page, selectors: list[str], value: str) -> bool:
-    """Attempt to fill the first visible matching input; return True if filled."""
+    """Attempt to fill the first visible matching input on page or child frames."""
     if not value:
         return False
-    for sel in selectors:
-        try:
-            loc = page.locator(sel).first
-            if loc.count() > 0 and loc.is_visible(timeout=800):
-                loc.fill(value)
-                return True
-        except Exception:
-            continue
+    targets = [page, *page.frames]
+    for target in targets:
+        for sel in selectors:
+            try:
+                loc = target.locator(sel).first
+                if loc.count() > 0 and loc.is_visible(timeout=400):
+                    loc.fill(value)
+                    return True
+            except Exception:
+                continue
     return False
 
 
@@ -126,17 +128,38 @@ def _prefill_common_fields(
     if card is not None:
         _try_fill(
             page,
-            ['input[autocomplete="cc-number"]', 'input[name*="cardnumber" i]'],
+            [
+                'input[autocomplete="cc-number"]',
+                'input[data-elements-stable-field-name="cardNumber"]',
+                'input[name*="cardnumber" i]',
+                'input[name*="cardNumber" i]',
+                'input[placeholder*="card number" i]',
+                'input[aria-label*="card number" i]',
+            ],
             card.number,
         )
         _try_fill(
             page,
-            ['input[autocomplete="cc-exp"]', 'input[name*="exp" i]'],
+            [
+                'input[autocomplete="cc-exp"]',
+                'input[data-elements-stable-field-name="cardExpiry"]',
+                'input[name*="exp" i]',
+                'input[placeholder*="MM" i]',
+                'input[aria-label*="expir" i]',
+            ],
             card.exp,
         )
         _try_fill(
             page,
-            ['input[autocomplete="cc-csc"]', 'input[name*="cvv" i]', 'input[name*="cvc" i]'],
+            [
+                'input[autocomplete="cc-csc"]',
+                'input[data-elements-stable-field-name="cardCvc"]',
+                'input[name*="cvv" i]',
+                'input[name*="cvc" i]',
+                'input[name*="security" i]',
+                'input[placeholder*="CVC" i]',
+                'input[placeholder*="CVV" i]',
+            ],
             card.cvv,
         )
 
@@ -278,6 +301,7 @@ def stage_checkout(
             user_data_dir=str(profile_dir),
             headless=config.browser.headless,
             slow_mo=config.browser.slow_mo_ms,
+            args=["--remote-debugging-port=9222"],
         )
         page = context.new_page()
         page.bring_to_front()
@@ -309,6 +333,39 @@ def stage_checkout(
         )
         input("Press Enter after you have clicked Place Order (or Ctrl+C to abort)... ")
         context.close()
+
+
+def resume_checkout(
+    config: AppConfig,
+    ledger: SubscriptionLedger,
+    vault: CardVault,
+    vendor_name: str,
+    cdp_url: str = "http://127.0.0.1:9222",
+) -> None:
+    """Attach to an already-open Chrome session via CDP and continue from current page."""
+    entry = get_vendor_entry(vendor_name)
+    if entry is None:
+        raise ValueError(f"Unknown vendor '{vendor_name}'.")
+    latest = ledger.get_latest_for_vendor(entry.vendor_name)
+    if latest is None or not latest.card_id:
+        raise LedgerError(f"No staged record with assigned card for '{entry.vendor_name}'.")
+    card = vault.get_card(latest.card_id)
+    if card is None:
+        raise VaultError(f"Card '{latest.card_id}' not found in vault.")
+    pw_vault = PasswordVault(config.resolve_path("data/passwords.enc"), config.vault)
+    vendor_password = pw_vault.get_or_create_password(entry.vendor_name)
+
+    with sync_playwright() as p:
+        browser = p.chromium.connect_over_cdp(cdp_url)
+        context = browser.contexts[0]
+        page = context.pages[-1]
+        page.bring_to_front()
+        _advance_checkout_wizard(page, config, latest.email_alias, card, password=vendor_password)
+        send_alert(
+            f"Resumed Checkout: {entry.vendor_name}",
+            f"Continued from {page.url} with card {card.id} ({card.masked_number()}).",
+            config.notifications,
+        )
 
 
 def open_cancellation_flow(

@@ -10,7 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from .browser import open_cancellation_flow, stage_checkout
+from .browser import open_cancellation_flow, resume_checkout, stage_checkout
 from .config import AppConfig, load_config, save_encrypted_config
 from .deals import fetch_reddit_deals, rank_eligible_deals
 from .ledger import LedgerError, SubscriptionLedger
@@ -194,6 +194,20 @@ def stage(
     try:
         stage_checkout(cfg, ledger, vault, vendor, promo_url=promo_url)
     except (LedgerError, VaultError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+
+@app.command()
+def resume(
+    vendor: str = typer.Argument(..., help="Vendor name to resume on already-open Chrome"),
+    cdp_url: str = typer.Option("http://127.0.0.1:9222", help="Chrome remote debugging URL"),
+) -> None:
+    """Attach to an already-open Chrome session and continue filling/advancing."""
+    cfg, ledger, vault = _ctx()
+    try:
+        resume_checkout(cfg, ledger, vault, vendor, cdp_url=cdp_url)
+    except Exception as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
 
