@@ -16,7 +16,7 @@ ROTATION_SCHEDULE: list[RotationEntry] = [
         target_promo="50% off Box 1 + free breakfast item",
         expected_box_1_cost="~$45-$55 for 8 meals",
         recommended_card_cap_usd=55.0,
-        signup_url="https://www.factor75.com/plans",
+        signup_url="https://www.factor75.com/",
         account_url="https://www.factor75.com/account-settings",
         notes="Cancel immediately after Box 1 tracking email arrives.",
     ),

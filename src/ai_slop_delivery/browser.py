@@ -141,6 +141,31 @@ def _prefill_common_fields(
         )
 
 
+def _follow_homepage_promo_if_needed(page: Page) -> None:
+    """If on a vendor homepage, follow its active Box 1 promo CTA link to /plans."""
+    if "c=" in page.url or "discount_comm_id=" in page.url:
+        return
+    promo_ctas = (
+        'a:has-text("Get 50% Off")',
+        'a:has-text("50% Off")',
+        'a:has-text("Get Offer")',
+        'a[href*="discount_comm_id="]',
+        'a[href*="/plans?c="]',
+        'a:has-text("GET STARTED")',
+    )
+    for sel in promo_ctas:
+        try:
+            loc = page.locator(sel).first
+            if loc.count() > 0 and loc.is_visible(timeout=800):
+                href = loc.get_attribute("href")
+                if href and ("plan" in href.lower() or "c=" in href.lower() or "discount" in href.lower()):
+                    loc.click(timeout=5000)
+                    page.wait_for_timeout(2000)
+                    return
+        except Exception:
+            continue
+
+
 def _advance_checkout_wizard(
     page: Page,
     config: AppConfig,
@@ -257,6 +282,7 @@ def stage_checkout(
         page = context.new_page()
         page.bring_to_front()
         page.goto(target_url, wait_until="domcontentloaded")
+        _follow_homepage_promo_if_needed(page)
         _advance_checkout_wizard(page, config, email_alias, card, password=vendor_password)
 
         if config.dietary.optimization_mode == "lowest_price_per_meal":
