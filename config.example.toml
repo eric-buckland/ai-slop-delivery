@@ -2,6 +2,7 @@
 
 [user]
 base_email = "you@gmail.com"
+alias_prefix = "meals-"
 full_name = "Your Name"
 phone = "555-555-0100"
 

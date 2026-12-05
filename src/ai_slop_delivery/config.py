@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 class UserConfig(BaseModel):
     base_email: str = "you@gmail.com"
+    alias_prefix: str = "meals-"
     full_name: str = "Your Name"
     phone: str = "555-555-0100"
 
@@ -106,13 +107,15 @@ class AppConfig(BaseModel):
         return self.resolve_path("data/config.enc")
 
     def email_alias_for(self, vendor_name: str) -> str:
-        """Generate a +alias email for the given vendor (e.g. you+factor@gmail.com)."""
+        """Generate a +alias email for the given vendor (e.g. you+meals-factor@gmail.com)."""
         slug = "".join(ch for ch in vendor_name.lower() if ch.isalnum())
+        prefix = "".join(ch for ch in self.user.alias_prefix.lower() if ch.isalnum() or ch in "-_")
         local, sep, domain = self.user.base_email.partition("@")
+        tag = f"{prefix}{slug}"
         if not sep:
-            return f"{self.user.base_email}+{slug}"
+            return f"{self.user.base_email}+{tag}"
         base_local = local.split("+", 1)[0]
-        return f"{base_local}+{slug}@{domain}"
+        return f"{base_local}+{tag}@{domain}"
 
 
 def load_config(config_path: Optional[Path] = None) -> AppConfig:

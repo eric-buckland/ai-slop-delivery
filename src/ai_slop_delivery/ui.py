@@ -35,6 +35,7 @@ def write_config_toml(config_path: Path, cfg: AppConfig) -> None:
         "",
         "[user]",
         f"base_email = {_toml_str(cfg.user.base_email)}",
+        f"alias_prefix = {_toml_str(cfg.user.alias_prefix)}",
         f"full_name = {_toml_str(cfg.user.full_name)}",
         f"phone = {_toml_str(cfg.user.phone)}",
         "",
@@ -146,8 +147,10 @@ _HTML_PAGE = """<!DOCTYPE html>
     <div class="grid">
       <div class="card">
         <h2>User &amp; Email Alias</h2>
-        <label>Base Email (used for +brand aliases)</label>
-        <input type="email" id="base_email" required />
+        <div class="row">
+          <div><label>Base Email</label><input type="email" id="base_email" required /></div>
+          <div><label>Alias Prefix (e.g. meals-)</label><input type="text" id="alias_prefix" placeholder="meals-" /></div>
+        </div>
         <label>Full Name</label>
         <input type="text" id="full_name" />
         <label>Phone</label>
@@ -191,9 +194,13 @@ _HTML_PAGE = """<!DOCTYPE html>
 
       <div class="card">
         <h2>Inbox Watchdog &amp; Alerts</h2>
-        <label>IMAP Username (Gmail)</label>
+        <div class="row">
+          <div><label>IMAP Host</label><input type="text" id="imap_host" placeholder="imap.gmail.com" /></div>
+          <div><label>IMAP Folder / Label</label><input type="text" id="imap_mailbox" placeholder="MealBoxes" /></div>
+        </div>
+        <label>IMAP Username</label>
         <input type="email" id="imap_username" />
-        <label>Gmail App Password (encrypted in data/config.enc)</label>
+        <label>App Password (encrypted in data/config.enc)</label>
         <input type="password" id="imap_password" placeholder="Leave blank to keep existing" />
         <label>Slack Webhook URL (optional)</label>
         <input type="text" id="slack_webhook_url" />
@@ -234,6 +241,7 @@ async function loadState() {
   const data = await res.json();
   const c = data.config;
   document.getElementById('base_email').value = c.user.base_email || '';
+  document.getElementById('alias_prefix').value = c.user.alias_prefix ?? 'meals-';
   document.getElementById('full_name').value = c.user.full_name || '';
   document.getElementById('phone').value = c.user.phone || '';
   document.getElementById('street').value = c.address.street || '';
@@ -247,6 +255,8 @@ async function loadState() {
   document.getElementById('default_meals').value = c.dietary.default_meals ?? '';
   document.getElementById('excluded_ingredients').value = (c.dietary.excluded_ingredients || []).join(', ');
   document.getElementById('prefer_ready_to_eat').checked = !!c.dietary.prefer_ready_to_eat;
+  document.getElementById('imap_host').value = c.imap.host || 'imap.gmail.com';
+  document.getElementById('imap_mailbox').value = c.imap.mailbox || 'INBOX';
   document.getElementById('imap_username').value = c.imap.username || '';
   document.getElementById('slack_webhook_url').value = c.notifications.slack_webhook_url || '';
   document.getElementById('telegram_bot_token').value = c.notifications.telegram_bot_token || '';
@@ -270,6 +280,7 @@ document.getElementById('cfg-form').addEventListener('submit', async (e) => {
   const payload = {
     user: {
       base_email: document.getElementById('base_email').value.trim(),
+      alias_prefix: document.getElementById('alias_prefix').value.trim(),
       full_name: document.getElementById('full_name').value.trim(),
       phone: document.getElementById('phone').value.trim(),
     },
@@ -288,6 +299,8 @@ document.getElementById('cfg-form').addEventListener('submit', async (e) => {
       excluded_ingredients: document.getElementById('excluded_ingredients').value.split(',').map(s => s.trim()).filter(Boolean),
       prefer_ready_to_eat: document.getElementById('prefer_ready_to_eat').checked,
     },
+    imap_host: document.getElementById('imap_host').value.trim() || 'imap.gmail.com',
+    imap_mailbox: document.getElementById('imap_mailbox').value.trim() || 'INBOX',
     imap_username: document.getElementById('imap_username').value.trim(),
     imap_password: document.getElementById('imap_password').value,
     notifications: {
@@ -347,7 +360,11 @@ def _build_state_payload(config_path: Path) -> dict[str, Any]:
             "user": cfg.user.model_dump(),
             "address": cfg.address.model_dump(),
             "dietary": cfg.dietary.model_dump(),
-            "imap": {"username": cfg.imap.username},
+            "imap": {
+                "host": cfg.imap.host,
+                "mailbox": cfg.imap.mailbox,
+                "username": cfg.imap.username,
+            },
             "notifications": cfg.notifications.model_dump(),
         },
         "status": {
@@ -411,6 +428,8 @@ def make_handler(config_path: Path) -> type[BaseHTTPRequestHandler]:
                 cfg.user = cfg.user.model_copy(update=payload.get("user", {}))
                 cfg.address = cfg.address.model_copy(update=payload.get("address", {}))
                 cfg.dietary = cfg.dietary.model_copy(update=payload.get("dietary", {}))
+                cfg.imap.host = payload.get("imap_host", cfg.imap.host)
+                cfg.imap.mailbox = payload.get("imap_mailbox", cfg.imap.mailbox)
                 cfg.imap.username = payload.get("imap_username", cfg.imap.username)
                 pw = payload.get("imap_password", "")
                 if pw:
