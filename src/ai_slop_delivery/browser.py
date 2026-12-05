@@ -131,12 +131,20 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
 
 def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
     """Step through multi-page signup wizards, stopping at CAPTCHA or Place Order."""
-    next_labels = ("Next", "Continue", "Save & Continue", "Proceed to Checkout", "Continue to Checkout")
+    next_labels = (
+        "Next",
+        "Continue",
+        "Get Started",
+        "Save & Continue",
+        "Continue to Payment",
+        "Proceed to Checkout",
+        "Continue to Checkout",
+    )
     for _ in range(15):
         page.wait_for_timeout(1500)
+        _prefill_common_fields(page, config, email_alias, card)
         if _has_captcha(page):
             return
-        _prefill_common_fields(page, config, email_alias, card)
         if _has_place_order_button(page):
             return
 
