@@ -30,13 +30,13 @@ def _try_fill(page: Page, selectors: list[str], value: str) -> bool:
 
 
 def _has_captcha(page: Page) -> bool:
-    """Return True if a CAPTCHA or anti-bot challenge is visible; never bypass."""
+    """Return True if an interactive CAPTCHA challenge is visible; never bypass."""
     selectors = [
-        'iframe[src*="recaptcha" i]',
-        'iframe[src*="hcaptcha" i]',
-        'iframe[src*="turnstile" i]',
+        'iframe[title*="recaptcha challenge" i]',
+        'iframe[src*="recaptcha/api2/bframe" i]',
+        'iframe[src*="hcaptcha.com/captcha" i]',
+        'iframe[src*="challenges.cloudflare.com" i]',
         '#cf-challenge-running',
-        '[data-sitekey]',
     ]
     for sel in selectors:
         try:
@@ -148,46 +148,49 @@ def _advance_checkout_wizard(
     card: VirtualCard,
     password: str = "",
 ) -> None:
-    """Step through multi-page signup wizards, stopping at CAPTCHA or Place Order."""
+    """Step patiently through multi-page signup wizards until CAPTCHA, Place Order, or stuck."""
     next_labels = (
         "Next",
         "Continue",
         "Get Started",
+        "Create Account",
+        "Register",
         "Save & Continue",
+        "Save",
+        "Select Meals",
         "Continue to Payment",
         "Proceed to Checkout",
         "Continue to Checkout",
+        "Proceed",
     )
-    for _ in range(15):
-        page.wait_for_timeout(1500)
-        _prefill_common_fields(page, config, email_alias, card, password=password)
-        if _has_captcha(page):
-            return
-        if _has_place_order_button(page):
-            return
-
-        prev_url = page.url
+    stalled_cycles = 0
+    for _ in range(30):
+        # Wait patiently through loading spinners / animations up to ~8s per step
         clicked = False
-        for label in next_labels:
-            try:
-                btn = page.get_by_role("button", name=label, exact=True).first
-                if btn.count() > 0 and btn.is_visible(timeout=500):
-                    # Wait briefly for client-side validation (e.g. ZIP check) to enable Next
-                    for _ in range(8):
-                        if btn.is_enabled(timeout=300):
-                            break
-                        page.wait_for_timeout(400)
-                    if btn.is_enabled(timeout=300):
+        for _wait in range(16):
+            _prefill_common_fields(page, config, email_alias, card, password=password)
+            if _has_captcha(page) or _has_place_order_button(page):
+                return
+            for label in next_labels:
+                try:
+                    btn = page.get_by_role("button", name=label, exact=True).first
+                    if btn.count() > 0 and btn.is_visible(timeout=200) and btn.is_enabled(timeout=200):
                         btn.click(timeout=5000)
                         clicked = True
                         break
-            except Exception:
-                continue
-        if not clicked:
-            return
-        page.wait_for_timeout(2500)
-        if page.url == prev_url and not _has_captcha(page):
-            page.wait_for_timeout(1000)
+                except Exception:
+                    continue
+            if clicked:
+                break
+            page.wait_for_timeout(500)
+
+        if clicked:
+            stalled_cycles = 0
+            page.wait_for_timeout(1500)
+        else:
+            stalled_cycles += 1
+            if stalled_cycles >= 2:
+                return
 
 
 def stage_checkout(
