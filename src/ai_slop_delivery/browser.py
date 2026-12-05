@@ -29,8 +29,43 @@ def _try_fill(page: Page, selectors: list[str], value: str) -> bool:
     return False
 
 
+def _has_captcha(page: Page) -> bool:
+    """Return True if a CAPTCHA or anti-bot challenge is visible; never bypass."""
+    selectors = [
+        'iframe[src*="recaptcha" i]',
+        'iframe[src*="hcaptcha" i]',
+        'iframe[src*="turnstile" i]',
+        '#cf-challenge-running',
+        '[data-sitekey]',
+    ]
+    for sel in selectors:
+        try:
+            loc = page.locator(sel).first
+            if loc.count() > 0 and loc.is_visible(timeout=400):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _has_place_order_button(page: Page) -> bool:
+    """Return True when the final Place Order button is visible."""
+    for label in ("Place Order", "Complete Order", "Submit Order", "Pay Now"):
+        try:
+            btn = page.get_by_role("button", name=label).first
+            if btn.count() > 0 and btn.is_visible(timeout=400):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
-    """Best-effort autofill of email, shipping address, and local virtual card."""
+    """Best-effort autofill of email, shipping address, name, and local virtual card."""
+    parts = config.user.full_name.strip().split(None, 1)
+    first_name = parts[0] if parts else ""
+    last_name = parts[1] if len(parts) > 1 else ""
+
     _try_fill(
         page,
         ['input[type="email"]', 'input[name*="email" i]', 'input[id*="email" i]'],
@@ -38,18 +73,38 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
     )
     _try_fill(
         page,
-        ['input[name*="zip" i]', 'input[id*="zip" i]', 'input[placeholder*="zip" i]'],
+        ['input[name*="first" i]', 'input[autocomplete="given-name"]'],
+        first_name,
+    )
+    _try_fill(
+        page,
+        ['input[name*="last" i]', 'input[autocomplete="family-name"]'],
+        last_name,
+    )
+    _try_fill(
+        page,
+        ['input[name="zipcode"]', 'input[name*="zip" i]', 'input[id*="zip" i]', 'input[placeholder*="zip" i]'],
         config.address.zip_code,
     )
     _try_fill(
         page,
-        ['input[name*="address" i]', 'input[id*="street" i]', 'input[autocomplete="street-address"]'],
+        ['input[name*="address1" i]', 'input[name*="street" i]', 'input[id*="street" i]', 'input[autocomplete="street-address"]'],
         config.address.street,
+    )
+    _try_fill(
+        page,
+        ['input[name*="address2" i]', 'input[name*="unit" i]', 'input[name*="apt" i]', 'input[autocomplete="address-line2"]'],
+        config.address.unit,
     )
     _try_fill(
         page,
         ['input[name*="city" i]', 'input[autocomplete="address-level2"]'],
         config.address.city,
+    )
+    _try_fill(
+        page,
+        ['input[name*="state" i]', 'input[autocomplete="address-level1"]'],
+        config.address.state,
     )
     _try_fill(
         page,
@@ -72,6 +127,36 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
         ['input[autocomplete="cc-csc"]', 'input[name*="cvv" i]', 'input[name*="cvc" i]'],
         card.cvv,
     )
+
+
+def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
+    """Step through multi-page signup wizards, stopping at CAPTCHA or Place Order."""
+    next_labels = ("Next", "Continue", "Save & Continue", "Proceed to Checkout", "Continue to Checkout")
+    for _ in range(10):
+        page.wait_for_timeout(1200)
+        if _has_captcha(page):
+            return
+        _prefill_common_fields(page, config, email_alias, card)
+        if _has_place_order_button(page):
+            return
+
+        prev_url = page.url
+        clicked = False
+        for label in next_labels:
+            try:
+                btn = page.get_by_role("button", name=label, exact=True).first
+                if btn.count() > 0 and btn.is_visible(timeout=500) and btn.is_enabled(timeout=500):
+                    btn.click()
+                    clicked = True
+                    break
+            except Exception:
+                continue
+        if not clicked:
+            return
+        page.wait_for_timeout(2000)
+        if page.url == prev_url and not _has_captcha(page):
+            # Give SPA transitions one more moment; if still unchanged, let human take over
+            page.wait_for_timeout(1000)
 
 
 def stage_checkout(
@@ -135,7 +220,7 @@ def stage_checkout(
         page = context.new_page()
         page.bring_to_front()
         page.goto(target_url, wait_until="domcontentloaded")
-        _prefill_common_fields(page, config, email_alias, card)
+        _advance_checkout_wizard(page, config, email_alias, card)
 
         if config.dietary.optimization_mode == "lowest_price_per_meal":
             goal_line = (
