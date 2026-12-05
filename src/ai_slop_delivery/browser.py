@@ -8,10 +8,10 @@ from playwright.sync_api import Page, sync_playwright
 
 from .config import AppConfig
 from .ledger import LedgerError, SubscriptionLedger
-from .models import RotationEntry, VirtualCard
+from .models import RotationEntry, SubscriptionStatus, VirtualCard
 from .notify import send_alert
 from .rotation import get_vendor_entry
-from .vault import CardVault
+from .vault import CardVault, VaultError
 
 
 def _try_fill(page: Page, selectors: list[str], value: str) -> bool:
@@ -86,34 +86,41 @@ def stage_checkout(
     if entry is None:
         raise ValueError(f"Unknown vendor '{vendor_name}'. Check `aislop rotation` for supported names.")
 
-    ok, reason = ledger.check_eligibility(
-        entry.vendor_name,
-        entry.parent_company,
-        parent_spacing_days=config.guardrails.parent_spacing_days,
-    )
-    if not ok:
-        raise LedgerError(reason)
-
-    required_cap = entry.recommended_card_cap_usd
-    card = vault.allocate_card(entry.vendor_name, required_limit_usd=required_cap)
-    email_alias = config.email_alias_for(entry.vendor_name)
-
-    if vault.is_low_stock(threshold=config.guardrails.low_stock_card_threshold):
-        remaining = len(vault.available_cards())
-        send_alert(
-            "Low Virtual Card Stock",
-            f"Only {remaining} available virtual card(s) left in vault. "
-            "Log into Privacy.com and mint 4 more Merchant-Locked cards ($55 cap).",
-            config.notifications,
-            urgent=True,
+    latest = ledger.get_latest_for_vendor(entry.vendor_name)
+    if latest is not None and latest.status == SubscriptionStatus.STAGED and latest.card_id:
+        card = vault.get_card(latest.card_id)
+        if card is None:
+            raise VaultError(f"Assigned card '{latest.card_id}' not found in vault.")
+        email_alias = latest.email_alias
+    else:
+        ok, reason = ledger.check_eligibility(
+            entry.vendor_name,
+            entry.parent_company,
+            parent_spacing_days=config.guardrails.parent_spacing_days,
         )
+        if not ok:
+            raise LedgerError(reason)
 
-    ledger.record_staged(
-        vendor_name=entry.vendor_name,
-        parent_company=entry.parent_company,
-        email_alias=email_alias,
-        card_id=card.id,
-    )
+        required_cap = entry.recommended_card_cap_usd
+        card = vault.allocate_card(entry.vendor_name, required_limit_usd=required_cap)
+        email_alias = config.email_alias_for(entry.vendor_name)
+
+        if vault.is_low_stock(threshold=config.guardrails.low_stock_card_threshold):
+            remaining = len(vault.available_cards())
+            send_alert(
+                "Low Virtual Card Stock",
+                f"Only {remaining} available virtual card(s) left in vault. "
+                "Log into Privacy.com and mint 4 more Merchant-Locked cards ($55 cap).",
+                config.notifications,
+                urgent=True,
+            )
+
+        ledger.record_staged(
+            vendor_name=entry.vendor_name,
+            parent_company=entry.parent_company,
+            email_alias=email_alias,
+            card_id=card.id,
+        )
 
     target_url = promo_url or entry.signup_url
     profile_dir = config.resolved_browser_profile
@@ -126,6 +133,7 @@ def stage_checkout(
             slow_mo=config.browser.slow_mo_ms,
         )
         page = context.new_page()
+        page.bring_to_front()
         page.goto(target_url, wait_until="domcontentloaded")
         _prefill_common_fields(page, config, email_alias, card)
 
