@@ -132,8 +132,8 @@ def _prefill_common_fields(page: Page, config: AppConfig, email_alias: str, card
 def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, card: VirtualCard) -> None:
     """Step through multi-page signup wizards, stopping at CAPTCHA or Place Order."""
     next_labels = ("Next", "Continue", "Save & Continue", "Proceed to Checkout", "Continue to Checkout")
-    for _ in range(10):
-        page.wait_for_timeout(1200)
+    for _ in range(15):
+        page.wait_for_timeout(1500)
         if _has_captcha(page):
             return
         _prefill_common_fields(page, config, email_alias, card)
@@ -145,17 +145,22 @@ def _advance_checkout_wizard(page: Page, config: AppConfig, email_alias: str, ca
         for label in next_labels:
             try:
                 btn = page.get_by_role("button", name=label, exact=True).first
-                if btn.count() > 0 and btn.is_visible(timeout=500) and btn.is_enabled(timeout=500):
-                    btn.click()
-                    clicked = True
-                    break
+                if btn.count() > 0 and btn.is_visible(timeout=500):
+                    # Wait briefly for client-side validation (e.g. ZIP check) to enable Next
+                    for _ in range(8):
+                        if btn.is_enabled(timeout=300):
+                            break
+                        page.wait_for_timeout(400)
+                    if btn.is_enabled(timeout=300):
+                        btn.click(timeout=5000)
+                        clicked = True
+                        break
             except Exception:
                 continue
         if not clicked:
             return
-        page.wait_for_timeout(2000)
+        page.wait_for_timeout(2500)
         if page.url == prev_url and not _has_captcha(page):
-            # Give SPA transitions one more moment; if still unchanged, let human take over
             page.wait_for_timeout(1000)
 
 
